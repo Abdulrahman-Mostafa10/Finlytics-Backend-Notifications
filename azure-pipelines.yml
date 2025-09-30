@@ -1,0 +1,134 @@
+trigger:
+- develop
+pr: none
+
+pool:
+  vmImage: 'ubuntu-latest'    # Microsoft-hosted ubuntu agent
+
+resources:
+  repositories:
+    - repository: devops-repo   # alias to refer to repository
+      type: githubenterprise
+      endpoint: IBM-Finlytics-Connection    # service connection name
+      name: Cashlytics/DevOps
+      ref: refs/heads/feature/helm-charts
+
+variables:
+  acrName: 'finlyticsregistry'                       
+  acrLoginServer: 'finlyticsregistry.azurecr.io'  
+  imageRepository: 'backend-notifications'
+
+  subscriptionId: '39b5a371-1d5a-4704-9ba6-f7b431ac6725'
+  resourceGroup: 'Finlytics'
+  aksCluster: 'Finlytics-Cluster'
+  k8sNamespace: 'default'
+
+  dockerfilePath: 'Dockerfile'
+  buildContext: '.'
+  imageTag: '$(Build.BuildId)'    # tag based on pipeline run ID
+
+  deploymentName: 'backend-notifications'   # helm release name
+
+stages:
+- stage: BuildAndPush
+  displayName: Build and Push
+  jobs:
+  - job: BuildPush
+    displayName: Build & Push to ACR
+    steps:
+    - checkout: self
+
+    # shows Docker version and environment for debugging purposes
+    - script: |
+        set -e
+        docker --version
+        docker info --format '{{.OSType}}' | xargs echo "Docker is running in container mode:"
+      displayName: 'Docker Information'
+    - task: AzureCLI@2
+      displayName: 'ACR Login using RBAC'
+      inputs:
+        azureSubscription: 'Finlytics-RM'
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -e
+          az account set --subscription "$(subscriptionId)"
+          az acr login -n "$(acrName)"
+
+    - script: |
+        set -e
+        echo "Building image..."
+        docker build \
+          -f "$(dockerfilePath)" \
+          -t "$(acrLoginServer)/$(imageRepository):latest" \
+          -t "$(acrLoginServer)/$(imageRepository):$(imageTag)" \
+          "$(buildContext)"
+
+        echo "Pushing image tags..."
+        docker push "$(acrLoginServer)/$(imageRepository):latest"
+        docker push "$(acrLoginServer)/$(imageRepository):$(imageTag)"
+      displayName: 'Build & Push to ACR'
+
+- stage: Deploy
+  displayName: Deploy to AKS
+  dependsOn: BuildAndPush
+  jobs:
+  - job: HelmDeploy
+    displayName: Helm Upgrade/Install Chart
+    steps:
+    - checkout: devops-repo
+
+    - task: HelmInstaller@1
+      displayName: 'Install Helm 3'
+      inputs:
+        helmVersionToInstall: 'latest'
+
+    - task: AzureCLI@2
+      displayName: 'Apply Helm Chart to AKS'
+      inputs:
+        azureSubscription: 'Finlytics-RM'
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+
+          echo "Setting Azure subscription context…"
+          az account set --subscription "$(subscriptionId)"
+
+          echo "Fetching AKS credentials…"
+          az aks get-credentials -g "$(resourceGroup)" -n "$(aksCluster)" --overwrite-existing
+
+          REPO_ROOT="$(Build.SourcesDirectory)"
+          RELEASE="$(deploymentName)"
+          NAMESPACE="$(k8sNamespace)"
+          IMAGE_TAG="$(Build.BuildId)"
+
+          echo "Workspace root:"
+          ls -la "$(Build.SourcesDirectory)"
+
+          if [ -f "$REPO_ROOT/backend-notifications-helm/Chart.yaml" ]; then
+            CHART_DIR="$REPO_ROOT/backend-notifications-helm"
+          else
+            echo "backend-notifications-helm not at expected path, searching…"
+            FOUND="$(find "$REPO_ROOT" -type f -name Chart.yaml -path '*/backend-notifications-helm/Chart.yaml' -print -quit || true)"
+            if [ -n "$FOUND" ]; then
+              CHART_DIR="$(dirname "$FOUND")"
+            else
+              echo "ERROR: Could not find 'backend-notifications-helm/Chart.yaml' under $REPO_ROOT"
+              exit 1
+            fi
+          fi
+
+          echo "Using chart: $CHART_DIR"
+          test -f "$CHART_DIR/Chart.yaml" || { echo "Chart.yaml missing at $CHART_DIR"; exit 1; }
+
+          echo "Ensuring namespace exists…"
+          kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"
+
+          echo "Deploying $RELEASE with image.tag=$IMAGE_TAG"
+          helm upgrade --install "$RELEASE" "$CHART_DIR" \
+            --namespace "$NAMESPACE" \
+            --set image.tag="$IMAGE_TAG" \
+            --wait --timeout 10m --atomic
+
+

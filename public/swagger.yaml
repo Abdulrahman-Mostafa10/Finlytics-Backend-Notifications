@@ -1,0 +1,110 @@
+openapi: 3.0.0
+info:
+  title: Notification Backend API
+  version: 1.0.0
+  description: |
+    This is the official backend API for sending push notifications.  
+    It integrates with Firebase Cloud Messaging (FCM) to deliver notifications to users' devices.  
+    Built with validation, error handling, and production best practices.
+  contact:
+    name: Finlytics Team
+    email: support@finlytics.com
+    url: https://finlytics.com
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+  - url: https://finlytics.uaenorth.cloudapp.azure.com/api
+    description: Production server
+
+tags:
+  - name: Notification
+    description: Operations related to sending push notifications
+
+paths:
+  /v1/notifications:
+    post:
+      tags:
+        - Notification
+      summary: Send a push notification
+      description: |
+        Sends a push notification to a user via Firebase Cloud Messaging (FCM).  
+        The request must include a valid `offerId`, `token`, `title`, and `body`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendNotificationInput"
+      responses:
+        "200":
+          description: Notification sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Notification sent successfully
+                  code:
+                    type: string
+                    example: NOTIFICATION_SEND_SUCCESS
+                  data:
+                    type: boolean
+                    example: true
+        "400":
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    SendNotificationInput:
+      type: object
+      required:
+        - offerId
+        - token
+        - title
+        - body
+      properties:
+        offerId:
+          type: string
+          description: A valid MongoDB ObjectId for the offer
+          pattern: "^[0-9a-fA-F]{24}$"
+          example: "64c458c516747ebed37ad7c2"
+        token:
+          type: string
+          description: The Firebase Cloud Messaging (FCM) device token
+          minLength: 3
+          example: "dtMuspC5R-WvPVcnwg2cuC:APA91bHckMVGMh9J8o-9bjuANlQmVPpn_r8qoUnX7GCn4MrkRA6pvF0yXZ9lozgaqulSAo9dbKuIMx0ILsX935wennPNw1K9Feov01kWC0zfBzSriQOkaTY"
+        title:
+          type: string
+          description: The notification title
+          minLength: 1
+          maxLength: 255
+          example: "Special Offer!"
+        body:
+          type: string
+          description: The main body text of the notification
+          minLength: 1
+          maxLength: 1000
+          example: "You have received a 20% discount on your next purchase."
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: A human-readable error message
+          example: "offerId must be a valid MongoDB ObjectId"
+        code:
+          type: string
+          description: Internal error code for programmatic handling
+          example: NOTIFICATION_INVALID_PAYLOAD

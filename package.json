@@ -1,0 +1,38 @@
+{
+  "name": "Notifications_Backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "./src/app.ts",
+  "scripts": {
+    "dev": "nodemon",
+    "build": "npx tsc",
+    "start": "nodemon",
+    "start:prod": "NODE_ENV=production node dist/app.js",
+    "swagger-autogen": "node ./public/swagger.js"
+  },
+  "dependencies": {
+    "@types/mongoose": "^5.11.96",
+    "axios": "^1.11.0",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^17.2.2",
+    "express": "^5.1.0",
+    "firebase": "^12.2.1",
+    "firebase-admin": "^13.5.0",
+    "firebase-tools": "^14.15.2",
+    "joi": "^18.0.1",
+    "swagger-autogen": "^2.23.7",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.3",
+    "@types/joi": "^17.2.2",
+    "@types/node": "^24.3.1",
+    "morgan": "^1.10.1",
+    "nodemon": "^3.1.10",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.9.2"
+  }
+}
